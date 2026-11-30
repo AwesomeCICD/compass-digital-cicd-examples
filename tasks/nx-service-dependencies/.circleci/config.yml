@@ -1,0 +1,32 @@
+version: 2.1
+setup: true
+
+orbs:
+  continuation: circleci/continuation@2.0.1
+
+jobs:
+  select-services:
+    docker:
+      - image: cimg/node:22.12
+    environment:
+      DEFAULT_BRANCH: main
+      NX_DAEMON: "false"
+      PREVIOUS_REVISION: << pipeline.git.base_revision >>
+    steps:
+      - checkout:
+          method: full
+      - run:
+          name: Install the workspace and its pinned Nx version
+          command: npm ci
+      - run:
+          name: Install the YAML reader
+          command: npm install --prefix .circleci --workspaces=false --no-save --no-package-lock --ignore-scripts yaml@2.9.1
+      - run:
+          name: Select services and their dependents with Nx
+          command: node .circleci/discover-nx.cjs /tmp/selected.yml
+      - continuation/continue:
+          configuration_path: /tmp/selected.yml
+
+workflows:
+  discover:
+    jobs: [select-services]

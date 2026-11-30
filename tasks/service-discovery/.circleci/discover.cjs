@@ -15,7 +15,7 @@ function git(...args) {
   });
 }
 
-function changedPaths() {
+function compareChanges() {
   const { CIRCLE_BRANCH: branch, DEFAULT_BRANCH: defaultBranch, PREVIOUS_REVISION } = process.env;
   if (!branch) return null;
 
@@ -29,7 +29,8 @@ function changedPaths() {
       git('fetch', '--quiet', 'origin', 'refs/heads/' + defaultBranch);
       base = git('merge-base', 'FETCH_HEAD', 'HEAD').trim();
     }
-    return git('diff', '--no-renames', '--name-only', '-z', base, 'HEAD').split('\0').filter(Boolean);
+    const paths = git('diff', '--no-renames', '--name-only', '-z', base, 'HEAD').split('\0').filter(Boolean);
+    return { base, paths };
   } catch (error) {
     if (error.code === 'ENOENT') throw error;
     return null;
@@ -37,10 +38,6 @@ function changedPaths() {
 }
 
 function selectServices(services, changes) {
-  if (changes === null) {
-    console.log('No verified comparison commit. Selecting all registered services.');
-    return new Set(services.keys());
-  }
   const selected = new Set();
   for (const file of changes) {
     if (file === 'README.md' || file === 'docs' || file.startsWith('docs/')) continue;
@@ -54,7 +51,7 @@ function selectServices(services, changes) {
   return selected;
 }
 
-function generate() {
+function writeConfig(destination, select = selectServices) {
   const services = new Map();
   for (const name of fs.readdirSync('services').sort()) {
     const file = path.join('services', name, '.circleci', 'workflow.yml');
@@ -62,7 +59,14 @@ function generate() {
   }
   if (!services.size) throw new Error('Expected a workflow at services/NAME/.circleci/workflow.yml');
 
-  const selected = selectServices(services, changedPaths());
+  const comparison = compareChanges();
+  let selected;
+  if (comparison) {
+    selected = select(services, comparison.paths, comparison.base);
+  } else {
+    console.log('No verified comparison commit. Selecting all registered services.');
+    selected = new Set(services.keys());
+  }
   const jobs = Object.create(null);
   const workflows = Object.create(null);
   const owners = new Map();
@@ -88,7 +92,8 @@ function generate() {
     };
     workflows['no-service-changes'] = { jobs: ['no-service-changes'] };
   }
-  return { version: 2.1, jobs, workflows };
+  fs.writeFileSync(destination, YAML.stringify({ version: 2.1, jobs, workflows }, yamlOptions));
 }
 
-fs.writeFileSync(process.argv[2], YAML.stringify(generate(), yamlOptions));
+if (require.main === module) writeConfig(process.argv[2]);
+module.exports = { writeConfig };

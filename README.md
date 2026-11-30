@@ -16,6 +16,7 @@ Open the task you want to add. To use the examples together, follow the [AWS del
 | --- | --- |
 | [Build only changed services](examples/.circleci/config.yml#L29) | Maps paths in the application checkout to service workflows. |
 | [Select workflows for a large monorepo](tasks/service-discovery/README.md) | Discover changed services by folder. Each team adds its workflow beside its service. |
+| [Test services that depend on a changed library](tasks/nx-service-dependencies/README.md) | Use Nx to select direct and indirect consumers and run their CircleCI workflows. |
 | [Build once and push to ECR](examples/services/catalog/.circleci/jobs/build-catalog.yml) | Uses Docker layer caching and an immutable commit tag. |
 | [Deploy to Lambda](examples/services/orders-api/.circleci/jobs/deploy-orders-api-dev.yml) | Deploys the web function and two workers from one ZIP. Includes an [optional SAM template](examples/services/orders-api/template.yaml). |
 | [Deploy to ECS](examples/services/notifications/.circleci/jobs/deploy-notifications-dev.yml) | Updates the service to the task definition for the selected image digest. |
