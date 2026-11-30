@@ -7,7 +7,7 @@ orbs:
 jobs:
   select-services:
     docker:
-      - image: cimg/python:3.12.11
+      - image: cimg/node:22.12
     environment:
       DEFAULT_BRANCH: main
       PREVIOUS_REVISION: << pipeline.git.base_revision >>
@@ -16,10 +16,10 @@ jobs:
           method: full
       - run:
           name: Install the YAML reader
-          command: python -m pip install PyYAML==6.0.2
+          command: npm install --prefix .circleci --workspaces=false --no-save --no-package-lock --ignore-scripts yaml@2.9.1
       - run:
           name: Select service workflows from the Git changes
-          command: python .circleci/discover.py /tmp/selected.yml
+          command: node .circleci/discover.cjs /tmp/selected.yml
       - continuation/continue:
           configuration_path: /tmp/selected.yml
 
