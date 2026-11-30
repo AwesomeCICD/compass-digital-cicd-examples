@@ -7,7 +7,7 @@ orbs:
 jobs:
   select-services:
     docker:
-      - image: cimg/python:3.12.11
+      - image: cimg/python:3.15.2
     environment:
       DEFAULT_BRANCH: main
       PREVIOUS_REVISION: << pipeline.git.base_revision >>
