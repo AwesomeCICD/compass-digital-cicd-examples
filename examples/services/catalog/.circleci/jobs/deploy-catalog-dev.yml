@@ -1,0 +1,22 @@
+docker:
+  - image: cimg/aws:2026.10
+steps:
+  - checkout
+  - aws-oidc-login
+  - helm/install_helm_client
+  - deploys/plan:
+      environment_name: dev
+      component_name: catalog
+      target_version: ${CIRCLE_SHA1}
+  - run:
+      name: Deploy the built EKS image to dev
+      command: node scripts/deploy-component.js deploy catalog dev "$CIRCLE_SHA1"
+  - deploys/update_status:
+      status: SUCCESS
+  - deploys/update_status:
+      status: FAILED
+      when: on_fail
+  - jira-dev-deployment
+  - slack-committer-notify:
+      action: deploy
+      component: catalog

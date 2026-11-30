@@ -1,0 +1,12 @@
+docker:
+  - image: cimg/aws:2026.10
+steps:
+  - checkout
+  - aws-oidc-login
+  - run:
+      name: Build and store the Lambda zip once
+      command: node scripts/build.js orders-api "$CIRCLE_SHA1"
+  - jira-notify
+  - slack-committer-notify:
+      action: build
+      component: orders-api

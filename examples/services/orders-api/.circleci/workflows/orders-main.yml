@@ -1,0 +1,19 @@
+when:
+  and:
+    - equal: [main, << pipeline.git.branch >>]
+    - << pipeline.parameters.orders_changed >>
+jobs:
+  - test-orders-api:
+      name: orders-api-tests
+  - test-contracts:
+      name: orders-api-contract-tests
+  - build-orders-api:
+      context: compass-poc-aws-dev
+      requires:
+        - orders-api-tests
+        - orders-api-contract-tests
+  - deploy-orders-api-dev:
+      context: compass-poc-aws-dev
+      serial-group: compass/dev
+      requires:
+        - build-orders-api

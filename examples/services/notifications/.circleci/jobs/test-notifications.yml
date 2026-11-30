@@ -1,0 +1,9 @@
+docker:
+  - image: cimg/node:22.12
+steps:
+  - checkout
+  - npm-install
+  - run:
+      name: Test notifications HTTP handler
+      command: npm run test:notifications
+  - jira-notify

@@ -1,0 +1,9 @@
+docker:
+  - image: cimg/node:22.12
+steps:
+  - checkout
+  - npm-install
+  - run:
+      name: Test orders-api handlers
+      command: npm run test:orders-api
+  - jira-notify

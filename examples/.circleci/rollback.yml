@@ -1,0 +1,105 @@
+version: 2.1
+
+orbs:
+  aws-ecs: circleci/aws-ecs@8.1.2
+  deploys: circleci/deploys@1.0.3
+  helm: circleci/helm@3.2.0
+  jira: circleci/jira@2.2.0
+
+parameters:
+  jira_enabled:
+    type: boolean
+    default: false
+
+jobs:
+  rollback-component:
+    parameters:
+      jira_target:
+        type: enum
+        enum: [development, staging, production]
+    docker:
+      - image: cimg/aws:2026.10
+    environment:
+      COMPONENT_NAME: << pipeline.deploy.component_name >>
+      DEPLOY_ENVIRONMENT: << pipeline.deploy.environment_name >>
+      TARGET_VERSION: << pipeline.deploy.target_version >>
+    steps:
+      - checkout
+      - run:
+          name: Assume the AWS role with CircleCI OIDC V3
+          command: node scripts/aws-oidc-login.js
+      - helm/install_helm_client
+      # The Deploys orb does not expose the CLI rollback flag.
+      - run:
+          name: Plan rollback to the immutable version
+          command: circleci run release plan rollback --environment-name="$DEPLOY_ENVIRONMENT" --component-name="$COMPONENT_NAME" --target-version="$TARGET_VERSION" --rollback
+      - run:
+          name: Prepare and route rollback
+          command: node scripts/deploy-component.js prepare-rollback "$COMPONENT_NAME" "$DEPLOY_ENVIRONMENT" "$TARGET_VERSION"
+      - when:
+          condition:
+            equal: [notifications, << pipeline.deploy.component_name >>]
+          steps:
+            - aws-ecs/update_service:
+                cluster: ${NOTIFICATIONS_ECS_CLUSTER}
+                family: ${NOTIFICATIONS_ECS_TARGET_ARN}
+                region: ${AWS_REGION}
+                service_name: ${NOTIFICATIONS_ECS_SERVICE}
+                skip_task_definition_registration: true
+                max_poll_attempts: 30
+                verify_revision_is_deployed: true
+            - run:
+                name: Verify the saved environment task and image digest
+                command: node scripts/deploy-component.js verify notifications "$DEPLOY_ENVIRONMENT" "$TARGET_VERSION"
+      - deploys/update_status:
+          deploy_name: rollback
+          status: SUCCESS
+      - deploys/update_status:
+          deploy_name: rollback
+          status: FAILED
+          when: on_fail
+      - run:
+          name: Notify PagerDuty about a production rollback failure
+          command: node scripts/pagerduty-event.js "$COMPONENT_NAME" "$DEPLOY_ENVIRONMENT" "$TARGET_VERSION"
+          when: on_fail
+      - when:
+          condition: << pipeline.parameters.jira_enabled >>
+          steps:
+            - run:
+                name: Associate Jira with the deployed commit
+                when: always
+                command: node scripts/export-release-sha.js "$TARGET_VERSION"
+            - jira/notify:
+                job_type: deployment
+                environment: << pipeline.deploy.environment_name >>
+                environment_type: << parameters.jira_target >>
+                pipeline_id: << pipeline.id >>
+                pipeline_number: << pipeline.number >>
+
+workflows:
+  rollback-dev:
+    when:
+      equal: [dev, << pipeline.deploy.environment_name >>]
+    jobs:
+      - rollback-component:
+          jira_target: development
+          context: compass-poc-aws-dev
+          serial-group: compass/dev
+
+  rollback-staging:
+    when:
+      equal: [staging, << pipeline.deploy.environment_name >>]
+    jobs:
+      - rollback-component:
+          jira_target: staging
+          context: compass-poc-aws-staging
+          serial-group: compass/staging
+
+  rollback-production:
+    when:
+      equal: [production, << pipeline.deploy.environment_name >>]
+    jobs:
+      - rollback-component:
+          jira_target: production
+          context: compass-poc-aws-production
+          serial-group: compass/production

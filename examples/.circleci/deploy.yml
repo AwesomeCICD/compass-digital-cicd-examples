@@ -1,0 +1,266 @@
+version: 2.1
+
+orbs:
+  aws-ecs: circleci/aws-ecs@8.1.2
+  deploys: circleci/deploys@1.0.3
+  helm: circleci/helm@3.2.0
+  jira: circleci/jira@2.2.0
+  slack: circleci/slack@6.1.3
+
+parameters:
+  jira_enabled:
+    type: boolean
+    default: false
+  slack_enabled:
+    type: boolean
+    default: false
+
+commands:
+  notifications-ecs-update:
+    parameters:
+      operation:
+        type: enum
+        enum: [deploy, rollback]
+      environment:
+        type: string
+      version:
+        type: string
+    steps:
+      - run:
+          name: Prepare the immutable notifications task definition
+          command: node scripts/deploy-component.js prepare-<< parameters.operation >> notifications "<< parameters.environment >>" "<< parameters.version >>"
+      - aws-ecs/update_service:
+          cluster: ${NOTIFICATIONS_ECS_CLUSTER}
+          family: ${NOTIFICATIONS_ECS_TARGET_ARN}
+          region: ${AWS_REGION}
+          service_name: ${NOTIFICATIONS_ECS_SERVICE}
+          skip_task_definition_registration: true
+          max_poll_attempts: 30
+          verify_revision_is_deployed: true
+      - run:
+          name: Verify the saved environment task and image digest
+          command: node scripts/deploy-component.js verify notifications "<< parameters.environment >>" "<< parameters.version >>"
+
+  aws-oidc-login:
+    steps:
+      - run:
+          name: Assume the AWS role with CircleCI OIDC V3
+          command: node scripts/aws-oidc-login.js
+
+  jira-notify:
+    parameters:
+      target:
+        type: enum
+        enum: [development, staging, production]
+    steps:
+      - when:
+          condition: << pipeline.parameters.jira_enabled >>
+          steps:
+            - run:
+                name: Associate Jira with the deployed commit
+                when: always
+                command: node scripts/export-release-sha.js "$DEPLOY_VERSION"
+            - jira/notify:
+                job_type: deployment
+                environment: << pipeline.deploy.environment_name >>
+                environment_type: << parameters.target >>
+                pipeline_id: << pipeline.id >>
+                pipeline_number: << pipeline.number >>
+
+  slack-committer-notify:
+    steps:
+      - run:
+          name: Prepare the Slack failure mention
+          when: on_fail
+          environment:
+            SLACK_ENABLED: << pipeline.parameters.slack_enabled >>
+          command: node scripts/prepare-slack.js deploy "$COMPONENT_NAME" "$DEPLOY_VERSION"
+      - slack/notify:
+          event: fail
+          ignore_errors: true
+          custom: '{"text":"${COMPASS_SLACK_MESSAGE}"}'
+
+jobs:
+  deploy-component:
+    parameters:
+      jira_target:
+        type: enum
+        enum: [development, staging, production]
+    docker:
+      - image: cimg/aws:2026.10
+    environment:
+      COMPONENT_NAME: << pipeline.deploy.component_name >>
+      DEPLOY_ENVIRONMENT: << pipeline.deploy.environment_name >>
+      DEPLOY_VERSION: << pipeline.deploy.target_version >>
+      ROLLBACK_VERSION: << pipeline.deploy.current_version >>
+    steps:
+      - checkout
+      - aws-oidc-login
+      - helm/install_helm_client
+      - deploys/plan:
+          environment_name: ${DEPLOY_ENVIRONMENT}
+          component_name: ${COMPONENT_NAME}
+          target_version: ${DEPLOY_VERSION}
+      - deploys/update_status:
+          status: RUNNING
+      - run:
+          name: Check production validation settings
+          command: node scripts/dynatrace-monitor.js --check-production
+      - when:
+          condition:
+            equal: [notifications, << pipeline.deploy.component_name >>]
+          steps:
+            - notifications-ecs-update:
+                operation: deploy
+                environment: $DEPLOY_ENVIRONMENT
+                version: $DEPLOY_VERSION
+      - when:
+          condition:
+            not:
+              equal: [notifications, << pipeline.deploy.component_name >>]
+          steps:
+            - run:
+                name: Deploy the immutable version
+                command: node scripts/deploy-component.js deploy "$COMPONENT_NAME" "$DEPLOY_ENVIRONMENT" "$DEPLOY_VERSION"
+      - run:
+          name: Bake and check production failure rate
+          command: node scripts/dynatrace-monitor.js --bake-if-production
+      - deploys/update_status:
+          status: SUCCESS
+      - deploys/update_status:
+          status: FAILED
+          when: on_fail
+      - run:
+          name: Notify PagerDuty about a production failure
+          command: node scripts/pagerduty-event.js "$COMPONENT_NAME" "$DEPLOY_ENVIRONMENT" "$DEPLOY_VERSION"
+          when: on_fail
+      - jira-notify:
+          target: << parameters.jira_target >>
+      - slack-committer-notify
+
+  orders-production-canary:
+    docker:
+      - image: cimg/aws:2026.10
+    environment:
+      COMPONENT_NAME: orders-api
+      DEPLOY_ENVIRONMENT: production
+      DEPLOY_VERSION: << pipeline.deploy.target_version >>
+      ROLLBACK_VERSION: << pipeline.deploy.current_version >>
+      LAMBDA_SNAPSHOT_FILE: lambda-snapshot/aliases.json
+    steps:
+      - checkout
+      - aws-oidc-login
+      - deploys/plan:
+          deploy_name: orders-production
+          environment_name: production
+          component_name: orders-api
+          target_version: ${DEPLOY_VERSION}
+      - deploys/update_status:
+          deploy_name: orders-production
+          status: RUNNING
+      - run:
+          name: Check the production validation settings
+          command: node scripts/dynatrace-monitor.js --check
+      - run:
+          name: Put 10 percent of web traffic on the candidate
+          command: node scripts/lambda-group.js canary production "$DEPLOY_VERSION" 10 "$LAMBDA_SNAPSHOT_FILE"
+      - run:
+          name: Bake the candidate and restore the group on a signal
+          command: node scripts/dynatrace-monitor.js
+      - persist_to_workspace:
+          root: .
+          paths:
+            - lambda-snapshot
+      - deploys/update_status:
+          deploy_name: orders-production
+          status: FAILED
+          when: on_fail
+      - run:
+          name: Notify PagerDuty about a production failure
+          command: node scripts/pagerduty-event.js orders-api production "$DEPLOY_VERSION"
+          when: on_fail
+
+      - slack-committer-notify
+
+  orders-production-promote:
+    docker:
+      - image: cimg/aws:2026.10
+    environment:
+      COMPONENT_NAME: orders-api
+      DEPLOY_VERSION: << pipeline.deploy.target_version >>
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - aws-oidc-login
+      - run:
+          name: Promote the same Lambda version to all three aliases
+          command: node scripts/lambda-group.js promote production "$DEPLOY_VERSION" 10 lambda-snapshot/aliases.json
+      - deploys/update_status:
+          deploy_name: orders-production
+          status: SUCCESS
+      - deploys/update_status:
+          deploy_name: orders-production
+          status: FAILED
+          when: on_fail
+      - run:
+          name: Notify PagerDuty about a production failure
+          command: node scripts/pagerduty-event.js orders-api production "$DEPLOY_VERSION"
+          when: on_fail
+      - jira-notify:
+          target: production
+      - slack-committer-notify
+
+workflows:
+  deploy-dev:
+    when:
+      equal: [dev, << pipeline.deploy.environment_name >>]
+    jobs:
+      - deploy-component:
+          jira_target: development
+          context: compass-poc-aws-dev
+          serial-group: compass/dev
+
+  deploy-staging:
+    when:
+      equal: [staging, << pipeline.deploy.environment_name >>]
+    jobs:
+      - deploy-component:
+          jira_target: staging
+          context: compass-poc-aws-staging
+          serial-group: compass/staging
+
+  deploy-production-container:
+    when:
+      and:
+        - equal: [production, << pipeline.deploy.environment_name >>]
+        - or:
+            - equal: [notifications, << pipeline.deploy.component_name >>]
+            - equal: [catalog, << pipeline.deploy.component_name >>]
+    jobs:
+      - approve-container-production:
+          type: approval
+      - deploy-component:
+          requires: [approve-container-production]
+          jira_target: production
+          context: compass-poc-aws-production
+          serial-group: compass/production
+
+  deploy-production-orders-api:
+    when:
+      and:
+        - equal: [production, << pipeline.deploy.environment_name >>]
+        - equal: [orders-api, << pipeline.deploy.component_name >>]
+    jobs:
+      - orders-production-canary:
+          context: compass-poc-aws-production
+          serial-group: compass/production
+      - approve-orders-production:
+          type: approval
+          requires:
+            - orders-production-canary
+      - orders-production-promote:
+          context: compass-poc-aws-production
+          serial-group: compass/production
+          requires:
+            - approve-orders-production

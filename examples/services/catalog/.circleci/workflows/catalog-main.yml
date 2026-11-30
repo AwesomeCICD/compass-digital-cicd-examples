@@ -1,0 +1,19 @@
+when:
+  and:
+    - equal: [main, << pipeline.git.branch >>]
+    - << pipeline.parameters.catalog_changed >>
+jobs:
+  - test-catalog:
+      name: catalog-tests
+  - test-contracts:
+      name: catalog-contract-tests
+  - build-catalog:
+      context: compass-poc-aws-dev
+      requires:
+        - catalog-tests
+        - catalog-contract-tests
+  - deploy-catalog-dev:
+      context: compass-poc-aws-dev
+      serial-group: compass/dev
+      requires:
+        - build-catalog

@@ -1,12 +1,28 @@
-# Compass Digital CI/CD examples
-
-Use CircleCI to test the code in your application repository. This starter assumes Node.js, a root `package-lock.json`, and an `npm test` command.
+# Compass Digital CI/CD starters
 
 ## Run your first build
 
-1. Add a **GitHub App** pipeline in your CircleCI project's settings.
-2. Set **Config Source** to your copy of this repository. Select [`.circleci/config.yml`](.circleci/config.yml).
-3. Set **Checkout Source** to your application repository. The GitHub App needs access to both repositories.
-4. Run the pipeline with the config from `main` and the application branch you want to test.
+1. Copy [`.circleci/config.yml`](.circleci/config.yml) into your Node.js application repository at the same path.
+2. Confirm the repository has a root `package-lock.json` and an `npm test` script.
+3. Connect the application repository to CircleCI and run the pipeline on your branch.
 
-The job runs `npm ci` and `npm test` in the application checkout. It only needs repository access. For automatic builds, add a push trigger on the application repository. [CircleCI pipeline setup](https://circleci.com/docs/guides/orchestrate/pipelines/#set-up-pipelines)
+The starter runs `npm ci`, caches packages by lockfile, and runs your tests. It requires no AWS credentials. If you keep the config separately, select it as **Config Source** and your application as **Checkout Source** in a GitHub App pipeline.
+
+## Choose a delivery example
+
+Open the task you want to add. To use the examples together, follow the [AWS delivery setup](examples/README.md).
+
+| Task | What the example does |
+| --- | --- |
+| [Build only changed services](examples/.circleci/config.yml#L29) | Maps paths in the application checkout to service workflows. |
+| [Build once and push to ECR](examples/services/catalog/.circleci/jobs/build-catalog.yml) | Uses Docker layer caching and an immutable commit tag. |
+| [Deploy to Lambda](examples/services/orders-api/.circleci/jobs/deploy-orders-api-dev.yml) | Deploys the web function and two workers from one ZIP. Includes an [optional SAM template](examples/services/orders-api/template.yaml). |
+| [Deploy to ECS](examples/services/notifications/.circleci/jobs/deploy-notifications-dev.yml) | Updates the service to the task definition for the selected image digest. |
+| [Deploy to EKS](examples/services/catalog/.circleci/jobs/deploy-catalog-dev.yml) | Deploys the selected image with a [Helm chart](examples/services/catalog/chart). |
+| [Promote a release](examples/.circleci/deploy.yml#L84) | Deploys the selected commit to the chosen environment without rebuilding it. |
+| [Roll back a release](examples/.circleci/rollback.yml) | Restores a previous Lambda version, ECS task definition, or Helm revision. |
+| [Validate with Dynatrace](examples/.circleci/deploy.yml#L127) | Checks the failure rate and rolls back when it crosses the threshold. |
+| [Notify the committer in Slack](examples/.circleci/continuation/@shared.yml#L79) | Looks up the Slack member in the [identity map](examples/config/github-slack-users.json). |
+| [Assume an AWS role with OIDC](examples/.circleci/continuation/@shared.yml#L13) | Uses a [trust policy](examples/infra/aws/oidc-trust-policy.template.json) scoped to the project, repository and branch. |
+| [Report builds and deployments to Jira](examples/.circleci/continuation/@shared.yml#L58) | Links events to issues. Use the commit time and first successful production deployment to measure lead time. |
+| [Alert PagerDuty](examples/.circleci/deploy.yml#L135) | Opens an incident after a failed production deployment. |

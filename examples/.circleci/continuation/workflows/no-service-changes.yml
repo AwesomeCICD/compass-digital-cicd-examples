@@ -1,0 +1,7 @@
+when:
+  and:
+    - not: << pipeline.parameters.orders_changed >>
+    - not: << pipeline.parameters.notifications_changed >>
+    - not: << pipeline.parameters.catalog_changed >>
+jobs:
+  - no-service-changes

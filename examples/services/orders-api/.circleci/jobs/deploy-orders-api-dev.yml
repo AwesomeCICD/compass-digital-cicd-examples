@@ -1,0 +1,21 @@
+docker:
+  - image: cimg/aws:2026.10
+steps:
+  - checkout
+  - aws-oidc-login
+  - deploys/plan:
+      environment_name: dev
+      component_name: orders-api
+      target_version: ${CIRCLE_SHA1}
+  - run:
+      name: Deploy the built Lambda group to dev
+      command: node scripts/deploy-component.js deploy orders-api dev "$CIRCLE_SHA1"
+  - deploys/update_status:
+      status: SUCCESS
+  - deploys/update_status:
+      status: FAILED
+      when: on_fail
+  - jira-dev-deployment
+  - slack-committer-notify:
+      action: deploy
+      component: orders-api

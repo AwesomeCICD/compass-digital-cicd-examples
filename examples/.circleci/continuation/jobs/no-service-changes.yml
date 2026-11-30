@@ -1,0 +1,4 @@
+docker:
+  - image: cimg/base:stable
+steps:
+  - run: echo "No service or shared build files changed. No service tests ran."

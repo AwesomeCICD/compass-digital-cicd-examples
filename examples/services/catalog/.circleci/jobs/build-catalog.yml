@@ -1,0 +1,28 @@
+docker:
+  - image: cimg/aws:2026.10
+steps:
+  - checkout
+  - aws-ecr/build_and_push_image:
+      account_id: ${AWS_ACCOUNT_ID}
+      auth:
+        - aws-oidc-login
+        - run:
+            name: Confirm immutable catalog repository
+            command: node scripts/assert-ecr-immutable.js catalog
+      build_path: services/catalog
+      checkout: false
+      dockerfile: Dockerfile
+      path: services/catalog
+      platform: linux/amd64
+      push_image: true
+      region: ${AWS_REGION}
+      remote_docker_layer_caching: true
+      repo: ${CATALOG_ECR_REPOSITORY}
+      setup_remote_docker: true
+      skip_when_tags_exist: true
+      tag: $CIRCLE_SHA1
+      use_credentials_helper: false
+  - jira-notify
+  - slack-committer-notify:
+      action: build
+      component: catalog

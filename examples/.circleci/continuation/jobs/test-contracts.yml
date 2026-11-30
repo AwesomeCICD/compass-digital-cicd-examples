@@ -1,0 +1,8 @@
+docker:
+  - image: cimg/node:22.12
+steps:
+  - checkout
+  - npm-install
+  - run:
+      name: Test release and change-detection contracts
+      command: npm test

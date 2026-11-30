@@ -1,0 +1,19 @@
+when:
+  and:
+    - equal: [main, << pipeline.git.branch >>]
+    - << pipeline.parameters.notifications_changed >>
+jobs:
+  - test-notifications:
+      name: notifications-tests
+  - test-contracts:
+      name: notifications-contract-tests
+  - build-notifications:
+      context: compass-poc-aws-dev
+      requires:
+        - notifications-tests
+        - notifications-contract-tests
+  - deploy-notifications-dev:
+      context: compass-poc-aws-dev
+      serial-group: compass/dev
+      requires:
+        - build-notifications

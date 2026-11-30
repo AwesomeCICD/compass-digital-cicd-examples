@@ -1,0 +1,53 @@
+version: 2.1
+setup: true
+
+orbs:
+  circleci-cli: circleci/circleci-cli@0.1.9
+  continuation: circleci/continuation@2.0.1
+  path-filtering: circleci/path-filtering@3.0.0
+
+parameters:
+  jira_enabled:
+    type: boolean
+    default: false
+  slack_enabled:
+    type: boolean
+    default: false
+
+jobs:
+  setup:
+    docker:
+      - image: cimg/node:22.12
+    steps:
+      - checkout
+      - circleci-cli/install
+      - run:
+          environment:
+            LAST_REVISION: << pipeline.git.base_revision >>
+          name: Resolve the safe change comparison base
+          command: node scripts/resolve-change-base.js
+      - path-filtering/set-parameters:
+          base-revision: ${PATH_FILTERING_BASE}
+          mapping: |
+            services/orders-api/.* orders_changed true
+            services/notifications/.* notifications_changed true
+            services/catalog/.* catalog_changed true
+            (\.circleci/.*|scripts/.*|test/.*|package(-lock)?\.json) orders_changed true
+            (\.circleci/.*|scripts/.*|test/.*|package(-lock)?\.json) notifications_changed true
+            (\.circleci/.*|scripts/.*|test/.*|package(-lock)?\.json) catalog_changed true
+          output-path: /tmp/pipeline-parameters.json
+          same-base-run: false
+      - run:
+          name: Use all services when comparison is unsafe
+          command: node scripts/affected-to-params.js --fallback-if-unsafe /tmp/pipeline-parameters.json
+      - run:
+          name: Pack and validate the continuation config
+          command: node scripts/pack-config.js --output /tmp/continue_config.yml
+      - continuation/continue:
+          configuration_path: /tmp/continue_config.yml
+          parameters: /tmp/pipeline-parameters.json
+
+workflows:
+  setup:
+    jobs:
+      - setup

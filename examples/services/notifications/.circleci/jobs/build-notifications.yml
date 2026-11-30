@@ -1,0 +1,28 @@
+docker:
+  - image: cimg/aws:2026.10
+steps:
+  - checkout
+  - aws-ecr/build_and_push_image:
+      account_id: ${AWS_ACCOUNT_ID}
+      auth:
+        - aws-oidc-login
+        - run:
+            name: Confirm immutable notifications repository
+            command: node scripts/assert-ecr-immutable.js notifications
+      build_path: services/notifications
+      checkout: false
+      dockerfile: Dockerfile
+      path: services/notifications
+      platform: linux/amd64
+      push_image: true
+      region: ${AWS_REGION}
+      remote_docker_layer_caching: true
+      repo: ${NOTIFICATIONS_ECR_REPOSITORY}
+      setup_remote_docker: true
+      skip_when_tags_exist: true
+      tag: $CIRCLE_SHA1
+      use_credentials_helper: false
+  - jira-notify
+  - slack-committer-notify:
+      action: build
+      component: notifications

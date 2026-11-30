@@ -1,0 +1,8 @@
+when:
+  and:
+    - not:
+        equal: [main, << pipeline.git.branch >>]
+    - << pipeline.parameters.orders_changed >>
+jobs:
+  - test-orders-api
+  - test-contracts

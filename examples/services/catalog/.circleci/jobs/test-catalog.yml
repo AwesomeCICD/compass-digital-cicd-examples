@@ -1,0 +1,9 @@
+docker:
+  - image: cimg/node:22.12
+steps:
+  - checkout
+  - npm-install
+  - run:
+      name: Test catalog HTTP handler
+      command: npm run test:catalog
+  - jira-notify

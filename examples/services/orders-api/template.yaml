@@ -1,0 +1,98 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Optional SAM starter for the orders Lambda group.
+
+Parameters:
+  FunctionPrefix:
+    Type: String
+    Default: orders-api-dev
+    AllowedPattern: '[a-zA-Z0-9_-]{1,45}'
+    Description: Select a distinct prefix for each environment.
+
+Globals:
+  Api:
+    Auth:
+      DefaultAuthorizer: AWS_IAM
+  Function:
+    AutoPublishAlias: live
+    Runtime: nodejs22.x
+    Timeout: 15
+    MemorySize: 128
+
+Resources:
+  OrdersApiWeb:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${FunctionPrefix}-web'
+      CodeUri: src/
+      Handler: handlers/web.handler
+      Environment:
+        Variables:
+          ORDER_CREATED_QUEUE_URL: !Ref OrderCreatedQueue
+      Policies:
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt OrderCreatedQueue.QueueName
+      Events:
+        Health:
+          Type: Api
+          Properties:
+            Path: /health
+            Method: get
+        CreateOrder:
+          Type: Api
+          Properties:
+            Path: /orders
+            Method: post
+
+  OrderCreatedQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 90
+
+  OrderFulfilledQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 90
+
+  OrderCreatedWorker:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${FunctionPrefix}-order-created'
+      CodeUri: src/
+      Handler: handlers/order-created.handler
+      Environment:
+        Variables:
+          ORDER_FULFILLED_QUEUE_URL: !Ref OrderFulfilledQueue
+      Policies:
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt OrderFulfilledQueue.QueueName
+      Events:
+        Queue:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt OrderCreatedQueue.Arn
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
+
+  OrderFulfilledWorker:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${FunctionPrefix}-order-fulfilled'
+      CodeUri: src/
+      Handler: handlers/order-fulfilled.handler
+      Events:
+        Queue:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt OrderFulfilledQueue.Arn
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
+
+Outputs:
+  OrdersApiUrl:
+    Description: API Gateway URL for the orders API
+    Value: !Sub https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/
+  OrderCreatedQueueUrl:
+    Value: !Ref OrderCreatedQueue
+  OrderFulfilledQueueUrl:
+    Value: !Ref OrderFulfilledQueue
