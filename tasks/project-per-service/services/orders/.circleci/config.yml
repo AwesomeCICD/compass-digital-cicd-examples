@@ -4,7 +4,7 @@ version: 2.1
 jobs:
   orders-test:
     docker:
-      - image: cimg/node:22.12
+      - image: cimg/node:26.14
     steps:
       - checkout
       - run:
