@@ -1,0 +1,21 @@
+# The orders team's jobs. Only the orders CircleCI project runs this file.
+version: 2.1
+
+jobs:
+  orders-test:
+    docker:
+      - image: cimg/node:22.12
+    steps:
+      - checkout
+      - run:
+          name: Install orders dependencies
+          working_directory: services/orders
+          command: npm ci
+      - run:
+          name: Test orders
+          working_directory: services/orders
+          command: npm test
+
+workflows:
+  orders:
+    jobs: [orders-test]
