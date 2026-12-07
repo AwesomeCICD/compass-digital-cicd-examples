@@ -7,7 +7,7 @@ orbs:
 jobs:
   select-services:
     docker:
-      - image: cimg/node:22.12
+      - image: cimg/node:22.12.0
     environment:
       DEFAULT_BRANCH: main
       NX_DAEMON: "false"
