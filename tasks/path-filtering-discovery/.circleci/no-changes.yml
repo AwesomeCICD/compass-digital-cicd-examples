@@ -3,7 +3,7 @@ version: 2.1
 jobs:
   no-changes:
     docker:
-      - image: cimg/base:2026.10
+      - image: cimg/base:2026.11
     resource_class: small
     steps:
       - run: echo "No service folder changed."
