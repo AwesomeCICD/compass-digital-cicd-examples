@@ -1,0 +1,27 @@
+# Setup config. It never lists services.
+# Each folder with its own .circleci/config.yml is found when the pipeline runs.
+# Only the folders that changed run.
+version: 2.1
+setup: true
+
+orbs:
+  path-filtering: circleci/path-filtering@3.0.0
+
+workflows:
+  setup:
+    jobs:
+      - path-filtering/filter:
+          checkout: false
+          pre-steps:
+            - checkout
+            - run:
+                name: Build the mapping from every folder config
+                command: |
+                  find . -path '*/.circleci/config.yml' -not -path './.circleci/*' \
+                    | sed 's|^\./||; s|/\.circleci/config\.yml$||' | sort \
+                    | while read -r dir; do echo "$dir/.* $dir/.circleci/config.yml"; done \
+                    > /tmp/mapping.conf
+                  cat /tmp/mapping.conf
+          mapping: /tmp/mapping.conf
+          base-revision: main
+          config-path: .circleci/no-changes.yml

@@ -1,0 +1,22 @@
+# The orders team owns this file. The setup config finds it, so no central list needs an edit.
+# Job and workflow names must be unique across services, because changed configs merge into one pipeline.
+version: 2.1
+
+jobs:
+  orders-test:
+    docker:
+      - image: cimg/node:22.12
+    steps:
+      - checkout
+      - run:
+          name: Install orders dependencies
+          working_directory: services/orders
+          command: npm ci
+      - run:
+          name: Test orders
+          working_directory: services/orders
+          command: npm test
+
+workflows:
+  orders:
+    jobs: [orders-test]

@@ -1,0 +1,36 @@
+# Entry point for the CircleCI project of services/orders. It checks only this folder.
+# If services/orders did not change, the pipeline ends after this job with no workflows.
+version: 2.1
+setup: true
+
+orbs:
+  path-filtering: circleci/path-filtering@3.0.0
+  continuation: circleci/continuation@2.0.2
+
+jobs:
+  path-filtering:
+    executor: path-filtering/default
+    resource_class: small
+    steps:
+      - checkout
+      - path-filtering/set-parameters:
+          base-revision: main
+          mapping: services/orders/.* services/orders/.circleci/config.yml
+          config-path: none
+      - run:
+          name: End the pipeline here if services/orders did not change
+          command: |
+            if [ "$(cat /tmp/filtered-config-list)" = "none" ]; then
+              echo "No change in services/orders."
+              BODY=$(jq -n --arg k "$CIRCLE_CONTINUATION_KEY" '{"continuation-key": $k, "configuration": "{version: 2.1, jobs: {}, workflows: {}}", "parameters": {}}')
+              curl -sf -X POST -H "Content-Type: application/json" --data "$BODY" https://circleci.com/api/v2/pipeline/continue
+              circleci-agent step halt
+            fi
+      - path-filtering/generate-config
+      - continuation/continue:
+          configuration_path: /tmp/generated-config.yml
+          parameters: /tmp/pipeline-parameters.json
+
+workflows:
+  setup:
+    jobs: [path-filtering]
